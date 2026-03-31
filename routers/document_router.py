@@ -28,15 +28,23 @@ from services.document_service import (
 logger = get_logger_no_request(__name__)
 router = APIRouter(prefix="/documents", tags=["documents"])
 
+from services.current_user_service import get_current_user
 
-@router.post("/", response_model=DocumentResponse)
+@router.post(
+    "/",
+    response_model=DocumentResponse,
+    dependencies=[Depends(get_current_user)]
+)
 def create_document(
     payload: DocumentCreate,
     db: Session = Depends(get_sync_db),
     embedder: BaseEmbedder = Depends(get_embedder_dep),
     store: BaseVectorStore = Depends(get_vector_store_dep),
 ):
-    """Ingest a document from JSON text content."""
+    """Ingest a document from JSON text content.
+
+    Requires Bearer Token authentication.
+    """
     return ingest_document(
         text=payload.content,
         title=payload.title,
@@ -57,7 +65,8 @@ async def upload_document(
     db: Session = Depends(get_sync_db),
     embedder: BaseEmbedder = Depends(get_embedder_dep),
     store: BaseVectorStore = Depends(get_vector_store_dep),
-):
+    split_mode: Optional[str] = Form("recursive", description="The splitting mode to use for the document"),
+):  
     """Ingest a document from an uploaded file (PDF, DOCX, TXT, etc.)."""
     return await ingest_file(
         file=file,
@@ -67,6 +76,7 @@ async def upload_document(
         db=db,
         embedder=embedder,
         store=store,
+        split_mode=split_mode,
     )
 
 
@@ -85,6 +95,8 @@ def rag_query(
         category=payload.category,
         title=payload.title,
         source=payload.source,
+        document_id=payload.document_id,
+        split_mode=payload.split_mode,
         embedder=embedder,
         store=store,
         llm=llm,
@@ -99,6 +111,8 @@ def rag_query(
 @router.get("/search", response_model=SearchResponse)
 def search_documents(
     query: str,
+    document_id: Optional[int] = None,
+    split_mode: Optional[str] = None,
     category: Optional[str] = None,
     title: Optional[str] = None,
     source: Optional[str] = None,
@@ -109,11 +123,14 @@ def search_documents(
     store: BaseVectorStore = Depends(get_vector_store_dep),
     reranker: BaseReranker = Depends(get_reranker_dep),
 ):
+    logger.info("search_documents query=%s document_id=%s split_mode=%s category=%s title=%s source=%s k=%s use_hybrid=%s use_reranking=%s", query, document_id, split_mode, category, title, source, k, use_hybrid, use_reranking)
     """Hybrid or dense-only search without LLM generation. Returns matching chunks. Optional rerank."""
     fetch_k = 50 if use_reranking else k
     chunks = retrieve(
         query=query,
         k=fetch_k,
+        document_id=document_id,
+        split_mode=split_mode,
         category=category,
         title=title,
         source=source,

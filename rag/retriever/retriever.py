@@ -40,6 +40,8 @@ def retrieve(
     category: str | None = None,
     title: str | None = None,
     source: str | None = None,
+    document_id: int | None = None,
+    split_mode: str | None = None,
     embedder: BaseEmbedder | None = None,
     store: BaseVectorStore | None = None,
     use_hybrid: bool = True,
@@ -59,8 +61,13 @@ def retrieve(
             filters["title"] = title
         if source:
             filters["source"] = source
+        if document_id:
+            filters["document_id"] = document_id
+        if split_mode:
+            filters["split_mode"] = split_mode
         flt = filters or None
-
+        logger.info("retrieve filters=%s", filters)
+       
         if use_hybrid:
             sparse = build_sparse_vector(query)
             results = _store.hybrid_search(
@@ -140,6 +147,8 @@ def query_with_llm(
     category: str | None = None,
     title: str | None = None,
     source: str | None = None,
+    document_id: int | None = None,
+    split_mode: str | None = None,
     embedder: BaseEmbedder | None = None,
     store: BaseVectorStore | None = None,
     llm: BaseLLM | None = None,
@@ -157,17 +166,34 @@ def query_with_llm(
             query[:80], k, use_hybrid, use_reranking, use_query_expansion,
         )
 
-        search_kwargs: dict[str, Any] = dict(
-            category=category,
-            title=title,
-            source=source,
-            embedder=embedder,
-            store=store,
-            use_hybrid=use_hybrid,
-            prefetch_limit=prefetch_limit,
-        )
+        
+        search_kwargs: dict[str, Any] = {}
+        if category:
+            search_kwargs["category"] = category
+        if title:
+            search_kwargs["title"] = title
+        if source:
+            search_kwargs["source"] = source
+        if document_id is not None:
+            search_kwargs["document_id"] = document_id
+        if split_mode:
+            search_kwargs["split_mode"] = split_mode
+        if embedder:
+            search_kwargs["embedder"] = embedder
+        if store:
+            search_kwargs["store"] = store
+        if use_hybrid is not None:
+            search_kwargs["use_hybrid"] = use_hybrid
+        if use_reranking:
+            search_kwargs["use_reranking"] = use_reranking
+        if n_expansions:
+            search_kwargs["n_expansions"] = n_expansions
+        if prefetch_limit:
+            search_kwargs["prefetch_limit"] = prefetch_limit
 
         fetch_k = prefetch_limit if use_reranking else k
+
+        logger.info("query_with_llm search_kwargs=%s", search_kwargs)
 
         if use_query_expansion:
             chunks = retrieve_with_expansion(

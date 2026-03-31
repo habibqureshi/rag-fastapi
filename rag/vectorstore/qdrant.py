@@ -37,7 +37,7 @@ class QdrantVectorStore(BaseVectorStore):
         self,
         url: str = "http://localhost:6333",
         api_key: str | None = None,
-        collection_name: str = "rag_documents",
+        collection_name: str = "rag_documents_openai",
         vector_dimension: int = 1024,
     ):
         self._client = QdrantClient(url=url, api_key=api_key)
@@ -140,6 +140,7 @@ class QdrantVectorStore(BaseVectorStore):
     ) -> list[dict]:
         try:
             qdrant_filter = self._build_filter(filters) if filters else None
+            logger.info("Qdrant dense search qdrant_filter=%s", qdrant_filter)
             response = self._client.query_points(
                 collection_name=self._collection,
                 query=query_vector,

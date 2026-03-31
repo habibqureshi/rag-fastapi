@@ -1,13 +1,14 @@
 import asyncio
 import time
 import os
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 
 from custom_logger import get_logger_no_request
 from fastapi.middleware.cors import CORSMiddleware
 from middleware.authentication_middleware import AuthenticationMiddleware
 from middleware.authorization_middleware import AuthorizationMiddleware
 from routers import user_router, auth_router, document_router
+from dependencies.bearer import require_bearer_except_public_routes
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
@@ -60,6 +61,7 @@ app = FastAPI(
     license={"name": "MIT License"},
     lifespan=lifespan,
     swagger_ui_parameters={"defaultModelsExpandDepth": -1},
+    dependencies=[Depends(require_bearer_except_public_routes)],
 )
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
@@ -114,7 +116,7 @@ if __name__ == "__main__":
     uvicorn.run(
         "main:app",
         host="0.0.0.0",
-        port=8000,
+        port=8012,
         reload=True,
         log_level="info",
     )

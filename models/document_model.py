@@ -1,4 +1,5 @@
 from sqlalchemy import Column, Integer, String, Text, DateTime, func
+from sqlalchemy.orm import relationship
 from database import Base
 
 
@@ -16,3 +17,4 @@ class Document(Base):
     chunk_count = Column(Integer, nullable=True, default=0)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    chunks = relationship("DocumentChunk", back_populates="document", cascade="all, delete-orphan", lazy="joined")

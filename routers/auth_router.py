@@ -25,8 +25,20 @@ router = APIRouter(
 #     return currentUser
 
 
+from fastapi import Body
+
 @router.post("/token")
-def getToken(user: UserLogin, db: Session = Depends(get_sync_db), logger=Depends(get_logger)):
+def getToken(
+    user: UserLogin = Body(
+        ...,
+        example={
+            "email": "admin@example.com",
+            "password": "12345"
+        }
+    ),
+    db: Session = Depends(get_sync_db),
+    logger=Depends(get_logger),
+):
     logger.warning("POST /auth/token start")
     out = generate_token(user, db)
     logger.warning("POST /auth/token done")

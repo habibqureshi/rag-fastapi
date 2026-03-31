@@ -1,4 +1,4 @@
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 from fastapi import HTTPException, UploadFile
 from langchain_core.documents import Document as LCDocument
 
@@ -8,8 +8,10 @@ from rag.config import get_embedder, get_vector_store
 from rag.embeddings.base import BaseEmbedder
 from rag.indexing.loader import load_upload_file, load_text_content
 from rag.indexing.sparse import build_sparse_vector
-from rag.indexing.splitter import split_documents
+from rag.indexing.splitter import semantic_split_documents, split_documents
 from rag.vectorstore.base import BaseVectorStore
+from models.document_chunk_model import DocumentChunk
+
 
 logger = get_logger_no_request(__name__)
 CONTENT_PREVIEW_LENGTH = 200
@@ -68,6 +70,7 @@ async def ingest_file(
     db: Session,
     embedder: BaseEmbedder | None = None,
     store: BaseVectorStore | None = None,
+    split_mode: str = "recursive",
 ) -> Document:
     """Ingest an uploaded file: extract text, save to Postgres, chunk, embed, store."""
     logger.info("ingest_file start filename=%s", file.filename)
@@ -89,7 +92,7 @@ async def ingest_file(
         db.refresh(doc_record)
         logger.info("ingest_file doc_id=%s created, indexing", doc_record.id)
 
-        _index_document(lc_doc, doc_record, db, embedder=embedder, store=store)
+        _index_document(lc_doc, doc_record, db, embedder=embedder, store=store, split_mode=split_mode)
 
         logger.info("ingest_file done doc_id=%s chunks=%s", doc_record.id, doc_record.chunk_count)
         return doc_record
@@ -112,6 +115,8 @@ def _index_document(
     db: Session,
     embedder: BaseEmbedder | None = None,
     store: BaseVectorStore | None = None,
+    split_mode: str = "recursive",
+    
 ):
     """Shared pipeline: attach metadata -> split -> embed -> store in vector DB."""
     metadata = {"document_id": doc_record.id, "source": doc_record.source or "api"}
@@ -119,15 +124,20 @@ def _index_document(
         metadata["category"] = doc_record.category
     if doc_record.title:
         metadata["title"] = doc_record.title
+    metadata["split_mode"] = split_mode
     lc_doc.metadata.update(metadata)
 
-    chunks = split_documents([lc_doc])
+    if split_mode == "semantic":
+        chunks = semantic_split_documents([lc_doc], embedder)
+    else:
+        chunks = split_documents([lc_doc])
     logger.info("_index_document doc_id=%s split into %d chunks", doc_record.id, len(chunks))
+    logger.info("_index_document chunks=%s", chunks)
 
     _embedder = embedder or get_embedder()
     chunk_texts = [c.page_content for c in chunks]
     vectors = _embedder.embed_documents(chunk_texts)
-
+    logger.info("_index_document doc_id=%s computed %d vectors", doc_record.id, len(vectors))
     sparse_vectors = [build_sparse_vector(text) for text in chunk_texts]
     logger.info("_index_document doc_id=%s computed %d sparse vectors", doc_record.id, len(sparse_vectors))
 
@@ -135,6 +145,19 @@ def _index_document(
     _store = store or get_vector_store()
     _store.add(vectors=vectors, documents=chunk_texts, metadatas=metadatas, sparse_vectors=sparse_vectors)
 
+    # save chunks in document_chunks table
+
+    document_chunks = []
+    for idx,chunk in enumerate(chunks):
+        doc_chunk = DocumentChunk(
+            document_id=doc_record.id,
+            chunk_index=idx,
+            content=chunk.page_content,
+        )
+        document_chunks.append(doc_chunk)
+    if document_chunks:
+        db.add_all(document_chunks)
+        db.flush()  # Assign IDs
     doc_record.chunk_count = len(chunks)
     doc_record.status = "completed"
     db.commit()
@@ -160,7 +183,8 @@ def get_documents(db: Session, skip: int = 0, limit: int = 20) -> list[Document]
 
 def get_document_by_id(doc_id: int, db: Session) -> Document:
     try:
-        doc = db.query(Document).filter(Document.id == doc_id).first()
+        doc = db.query(Document).filter(Document.id == doc_id).options(joinedload(Document.chunks)).first()
+        print(doc.chunks)
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found")
         return doc

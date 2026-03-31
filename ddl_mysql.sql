@@ -10,6 +10,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- ---------------------------------------------------------------------------
 DROP TABLE IF EXISTS `role_permission`;
 DROP TABLE IF EXISTS `user_roles`;
+DROP TABLE IF EXISTS `document_chunks`;
 DROP TABLE IF EXISTS `documents`;
 DROP TABLE IF EXISTS `users`;
 DROP TABLE IF EXISTS `roles`;
@@ -104,6 +105,22 @@ CREATE TABLE `documents` (
   KEY `ix_documents_id` (`id`),
   KEY `ix_documents_title` (`title`),
   KEY `ix_documents_category` (`category`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- document_chunks (RAG – child of documents)
+-- ---------------------------------------------------------------------------
+CREATE TABLE `document_chunks` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `document_id` int NOT NULL,
+  `chunk_index` int NOT NULL,
+  `content` text NOT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `ix_document_chunks_id` (`id`),
+  KEY `ix_document_chunks_document_id` (`document_id`),
+  CONSTRAINT `document_chunks_document_id_fkey` FOREIGN KEY (`document_id`) REFERENCES `documents` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------------
